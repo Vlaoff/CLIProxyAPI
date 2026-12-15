@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,7 +35,14 @@ type responsesLocalInterrupt struct {
 	active       bool
 	wsTurnActive bool
 	frames       chan []byte
+	// endedIDs holds the latest responses whose terminal event was sent on this
+	// client socket. Codex can interrupt a response it has not yet seen end;
+	// answering that with an error fails the client's next turn instead.
+	endedIDs []string
 }
+
+// maxEndedResponseIDs only has to outlast interrupts already in flight.
+const maxEndedResponseIDs = 64
 
 func newResponsesLocalInterrupt() *responsesLocalInterrupt {
 	return &responsesLocalInterrupt{frames: make(chan []byte, 1)}
@@ -126,6 +134,32 @@ func (s *responsesLocalInterrupt) deliver(payload []byte) bool {
 	}
 }
 
+// markEnded records a response as over. Call it before the client can see the
+// terminal event, so that every later interrupt for it is recognized as late.
+func (s *responsesLocalInterrupt) markEnded(responseID string) {
+	responseID = strings.TrimSpace(responseID)
+	if s == nil || responseID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.endedIDs) == maxEndedResponseIDs {
+		s.endedIDs = slices.Delete(s.endedIDs, 0, 1)
+	}
+	s.endedIDs = append(s.endedIDs, strings.Clone(responseID))
+}
+
+// targetsEnded reports whether an interrupt names a response that is already over.
+func (s *responsesLocalInterrupt) targetsEnded(payload []byte) bool {
+	if s == nil {
+		return false
+	}
+	responseID := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "response_id").String())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.endedIDs, responseID)
+}
+
 func (s *responsesLocalInterrupt) framesChan() <-chan []byte {
 	if s == nil {
 		return nil
@@ -177,6 +211,10 @@ func readResponsesWebsocketInput(ctx context.Context, cancel context.CancelCause
 				switch {
 				case errInterrupt == nil:
 					appendResponsesInterruptDiagnostic(timeline, payload, "handled")
+					continue
+				case errors.Is(errInterrupt, cliproxyexecutor.ErrNoActiveUpstreamWebsocket) && local.targetsEnded(payload):
+					// Checked before deliver: a late frame must not cancel the next turn.
+					appendResponsesInterruptDiagnostic(timeline, payload, "already_ended")
 					continue
 				case errors.Is(errInterrupt, cliproxyexecutor.ErrNoActiveUpstreamWebsocket) && local.deliver(payload):
 					appendResponsesInterruptDiagnostic(timeline, payload, "local_http")

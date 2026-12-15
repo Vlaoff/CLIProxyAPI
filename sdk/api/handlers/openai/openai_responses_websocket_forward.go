@@ -91,7 +91,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 			// never comes. Frames claimed while the socket or request is
 			// already gone need no answer.
 			if c.Request.Context().Err() == nil {
-				if claimed := opts.localInterrupt.takeClaimed(); claimed != nil {
+				if claimed := opts.localInterrupt.takeClaimed(); claimed != nil && !opts.localInterrupt.targetsEnded(claimed) {
 					markDownstreamCommitted()
 					_, _ = writeResponsesWebsocketError(writer, wsTimelineLog, &interfaces.ErrorMessage{
 						StatusCode: http.StatusBadRequest,
@@ -148,6 +148,9 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 	for {
 		select {
 		case interruptPayload := <-localFrames:
+			if opts.localInterrupt.targetsEnded(interruptPayload) {
+				continue
+			}
 			if turnEnded {
 				// The frame was claimed before the terminal payload landed, so
 				// the reader already told the client it was handled locally.
@@ -163,6 +166,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 				continue
 			}
 			markDownstreamCommitted()
+			opts.localInterrupt.markEnded(ojson.GetBytesNoCopy(interruptPayload, "response_id").String())
 			return completeResponsesWebsocketLocalInterrupt(writer, wsTimelineLog, cancel, interruptPayload, outputItemsByIndex, outputItemsFallback, pendingToolCallIDs)
 		case <-c.Request.Context().Done():
 			return handleContextDone()
@@ -224,9 +228,10 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 			// consume it before forwarding more upstream payload. Once the
 			// turn ended the frame can only be stale, so reject it.
 			if opts.localInterrupt != nil {
-				if interruptPayload := opts.localInterrupt.takeClaimed(); interruptPayload != nil {
+				if interruptPayload := opts.localInterrupt.takeClaimed(); interruptPayload != nil && !opts.localInterrupt.targetsEnded(interruptPayload) {
 					if !turnEnded {
 						markDownstreamCommitted()
+						opts.localInterrupt.markEnded(ojson.GetBytesNoCopy(interruptPayload, "response_id").String())
 						return completeResponsesWebsocketLocalInterrupt(writer, wsTimelineLog, cancel, interruptPayload, outputItemsByIndex, outputItemsFallback, pendingToolCallIDs)
 					}
 					// The response is over: reject instead of fabricating an
@@ -308,6 +313,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 					}
 					completedOutput = responseCompletedOutputFromPayload(payloads[i], outputItemsByIndex, outputItemsFallback)
 					completedResponseID = responseCompletedIDFromPayload(payloads[i])
+					opts.localInterrupt.markEnded(completedResponseID)
 				} else if eventType == "response.failed" {
 					// A failed response ends the turn without a completion
 					// identity; only its local-interrupt window closes.
@@ -326,6 +332,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesWebsocket(
 						}
 					} else {
 						turnEnded = true
+						opts.localInterrupt.markEnded(ojson.GetBytesNoCopy(payloads[i], "response.id").String())
 					}
 				}
 				markAPIResponseTimestamp(c)
