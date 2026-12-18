@@ -257,7 +257,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	sawOutputDelta := false
 	if buffering {
 		for scanner.Scan() {
-			line := scanner.Bytes()
+			line := shortenCodexOverloadRetry(scanner.Bytes())
 			if budgetExhausted {
 				helps.LogWithRequestID(ctx).Debugf("codex executor: bootstrap %s exhausted after %d lines / %d bytes / %v, releasing stream without overload probing", exhaustedReason, bufferedFrames, bufferedBytes, nowCodexBootstrap().Sub(bootstrapStart))
 				initialChunks = nil
@@ -473,7 +473,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 			}
 		}()
 		for scanner.Scan() {
-			line := scanner.Bytes()
+			line := shortenCodexOverloadRetry(scanner.Bytes())
 			var translatedLine []byte
 			terminalSuccess := false
 			isIncompleteEvent := false

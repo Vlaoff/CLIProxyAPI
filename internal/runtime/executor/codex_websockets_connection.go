@@ -237,7 +237,7 @@ func readCodexWebsocketMessage(ctx context.Context, sess *codexWebsocketSession,
 		}
 		extendCodexWebsocketReadDeadline(conn)
 		msgType, payload, errRead := conn.ReadMessage()
-		return msgType, payload, errRead
+		return msgType, shortenCodexOverloadRetry(payload), errRead
 	}
 	if conn == nil {
 		return 0, nil, fmt.Errorf("codex websockets executor: websocket conn is nil")
@@ -259,7 +259,7 @@ func readCodexWebsocketMessage(ctx context.Context, sess *codexWebsocketSession,
 			if ev.err != nil {
 				return 0, nil, ev.err
 			}
-			return ev.msgType, ev.payload, nil
+			return ev.msgType, shortenCodexOverloadRetry(ev.payload), nil
 		}
 	}
 }

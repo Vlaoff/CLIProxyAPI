@@ -346,7 +346,7 @@ func (e *CodexExecutor) executeTurn(ctx context.Context, auth *cliproxyauth.Auth
 	var outputItemsFallback [][]byte
 	sawOutputDelta := false
 	for events.Scan() {
-		line := events.Bytes()
+		line := shortenCodexOverloadRetry(events.Bytes())
 		if !bytes.HasPrefix(line, dataTag) {
 			continue
 		}
