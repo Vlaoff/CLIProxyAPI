@@ -1959,6 +1959,7 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 		tried[authID] = struct{}{}
 	}
 	if !homeMode {
+		ctx = withRetryRound(ctx, retryRound, defaultRequestRetry)
 		for authID := range m.requestRetryRoundExclusions(retryRound, defaultRequestRetry) {
 			tried[authID] = struct{}{}
 		}
@@ -2329,6 +2330,7 @@ func (m *Manager) executeCountMixedOnce(ctx context.Context, providers []string,
 		tried[authID] = struct{}{}
 	}
 	if !homeMode {
+		ctx = withRetryRound(ctx, retryRound, defaultRequestRetry)
 		for authID := range m.requestRetryRoundExclusions(retryRound, defaultRequestRetry) {
 			tried[authID] = struct{}{}
 		}
@@ -2695,6 +2697,7 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 		homeExcludedAuthIDs[authID] = struct{}{}
 	}
 	if !homeMode {
+		ctx = withRetryRound(ctx, retryRound, defaultRequestRetry)
 		for authID := range m.requestRetryRoundExclusions(retryRound, defaultRequestRetry) {
 			tried[authID] = struct{}{}
 		}

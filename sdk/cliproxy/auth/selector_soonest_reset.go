@@ -13,7 +13,8 @@ import (
 // would expire unused at its reset is spent before quota that lasts longer. A credential with
 // no known future reset (never used since startup, window already rolled over, or a provider
 // without reset signals) goes first, because one response reveals its window. Priority tiers
-// and cooldowns apply as for the other strategies; ties keep the ID order.
+// and cooldowns apply as for the other strategies; ties keep the ID order. A credential whose usage
+// is spent goes last: it would be served on paid credits, or refused.
 type SoonestResetSelector struct{}
 
 // Pick selects the available auth with the earliest quota reset.
@@ -25,10 +26,11 @@ func (s *SoonestResetSelector) Pick(ctx context.Context, provider, model string,
 		return nil, err
 	}
 	available = preferCodexWebsocketAuths(ctx, provider, available)
-	best, bestReset := available[0], usageResetAt(available[0], now)
+	best, bestReset, bestSpent := available[0], usageResetAt(available[0], now), usageSpent(available[0], now)
 	for _, candidate := range available[1:] {
-		if reset := usageResetAt(candidate, now); resetsSooner(reset, bestReset) {
-			best, bestReset = candidate, reset
+		reset, spent := usageResetAt(candidate, now), usageSpent(candidate, now)
+		if (bestSpent && !spent) || (spent == bestSpent && resetsSooner(reset, bestReset)) {
+			best, bestReset, bestSpent = candidate, reset, spent
 		}
 	}
 	return best, nil
@@ -84,11 +86,25 @@ func LongestUsageWindow(auth *Auth, now time.Time) (window UsageWindow, ok bool)
 }
 
 func codexLongestWindow(signals map[string]string, observedAt time.Time) UsageWindow {
-	window := UsageWindow{UsedPercent: -1}
-	longest := int64(0)
+	longest := UsageWindow{UsedPercent: -1}
+	longestMinutes := int64(0)
+	for minutes, window := range codexWindows(signals, observedAt) {
+		if minutes > longestMinutes {
+			longest, longestMinutes = window, minutes
+		}
+	}
+	return longest
+}
+
+// codexWindows returns the reported usage windows by length in minutes.
+func codexWindows(signals map[string]string, observedAt time.Time) map[int64]UsageWindow {
+	windows := map[int64]UsageWindow{}
 	for _, name := range []string{"Primary", "Secondary"} {
 		minutes, ok := intSignal(signals, "X-Codex-"+name+"-Window-Minutes")
-		if !ok || minutes <= longest {
+		if !ok || minutes <= 0 {
+			continue
+		}
+		if _, known := windows[minutes]; known {
 			continue
 		}
 		at := unixSignal(signals, "X-Codex-"+name+"-Reset-At")
@@ -98,12 +114,13 @@ func codexLongestWindow(signals map[string]string, observedAt time.Time) UsageWi
 		if at.IsZero() {
 			continue
 		}
-		longest, window.ResetAt, window.UsedPercent = minutes, at, -1
+		window := UsageWindow{ResetAt: at, UsedPercent: -1}
 		if used, ok := floatSignal(signals, "X-Codex-"+name+"-Used-Percent"); ok {
 			window.UsedPercent = used
 		}
+		windows[minutes] = window
 	}
-	return window
+	return windows
 }
 
 func intSignal(signals map[string]string, name string) (int64, bool) {

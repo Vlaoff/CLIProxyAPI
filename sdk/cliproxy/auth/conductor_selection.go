@@ -1963,8 +1963,16 @@ func (m *Manager) closestCooldownWaitWithAttemptedForRequest(ctx context.Context
 		found   bool
 		minWait time.Duration
 	)
+	// A credential the next round leaves out must not set how long to wait for that round.
+	var heldBack map[string]struct{}
+	if pinnedAuthID == "" && holdsBackSpent(attempt+1, defaultRequestRetry) {
+		heldBack = m.spentHeldBackLocked(ctx, providerSet, model, eligibility, now, clientHeaders...)
+	}
 	for _, auth := range m.auths {
 		if auth == nil || auth.Disabled || auth.Status == StatusDisabled {
+			continue
+		}
+		if _, held := heldBack[auth.ID]; held {
 			continue
 		}
 		if isAuthRefusedForRequestRetry(ctx, auth.ID) {
@@ -3364,6 +3372,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
 			continue
 		}
 		candidates = append(candidates, candidate)
+	}
+	if round, ok := ctx.Value(retryRoundContextKey{}).(retryRoundInfo); ok && pinnedAuthID == "" && holdsBackSpent(round.round, round.limit) {
+		candidates = filterAuthsExcluding(candidates, m.spentHeldBackLocked(ctx, providerSet, model, eligibility, time.Now(), opts.Headers))
 	}
 	isAntigravityKeepalive := !isCountTokensOperationMetadata(opts.Metadata) && cliproxysession.IsAntigravityPromptCacheKeepalivePayload(opts.OriginalRequest) && hasAntigravityProvider(providers)
 	canInspectUnavailableAffinity := hasAffinity && affinitySelector != nil && (affinitySelector.rebindNeverForModel(model) || isAntigravityKeepalive) && (!pluginSchedulerActive || isAntigravityKeepalive)
