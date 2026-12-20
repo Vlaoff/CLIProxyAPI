@@ -76,6 +76,7 @@ func (m *Manager) spentHeldBackLocked(ctx context.Context, providers map[string]
 		}
 		if usageSpent(auth, now) {
 			spent[auth.ID] = struct{}{}
+			m.refreshSpentUsageLocked(auth, now)
 			continue
 		}
 		checkModel := model
