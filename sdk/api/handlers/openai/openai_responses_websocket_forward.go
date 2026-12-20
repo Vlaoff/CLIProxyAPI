@@ -698,7 +698,16 @@ func writeResponsesWebsocketTerminalError(
 	return payload, wrote, websocket.ErrCloseSent
 }
 
+// isResponsesWebsocketContinueRuleError reports whether a request-scoped "continue" rule wants the
+// request on another credential, for example because only some accounts accept audio on a model.
+func isResponsesWebsocketContinueRuleError(errMsg *interfaces.ErrorMessage) bool {
+	return errMsg != nil && coreauth.IsRequestScopedContinueError(errMsg.Error)
+}
+
 func shouldReplayResponsesWebsocketPinnedAuthFailure(errMsg *interfaces.ErrorMessage) bool {
+	if isResponsesWebsocketContinueRuleError(errMsg) {
+		return true
+	}
 	switch responsesWebsocketErrorStatus(errMsg) {
 	case http.StatusUnauthorized, http.StatusTooManyRequests:
 		return true

@@ -1372,6 +1372,7 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 				}
 				if (responsesWebsocketErrorStatus(errMsg) == http.StatusTooManyRequests ||
 					isResponsesWebsocketQuotaOrCooldownError(errMsg.Error) ||
+					isResponsesWebsocketContinueRuleError(errMsg) ||
 					isOverload) &&
 					!turnDisconnectState.hasAlternativeTarget(h, lastAttemptedAuthID) {
 					return false
