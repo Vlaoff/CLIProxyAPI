@@ -90,13 +90,10 @@ func normalizedRoutingRuntimeState(cfg *config.Config) routingRuntimeState {
 		return state
 	}
 
-	switch strings.ToLower(strings.TrimSpace(cfg.Routing.Strategy)) {
-	case "weighted-round-robin", "weightedroundrobin", "wrr":
-		state.strategy = "weighted-round-robin"
-	case "fill-first", "fillfirst", "ff":
-		state.strategy = "fill-first"
-	case "soonest-reset", "soonestreset":
-		state.strategy = "soonest-reset"
+	if strategy, ok := config.NormalizeRoutingStrategy(cfg.Routing.Strategy); ok {
+		state.strategy = strategy
+	}
+	if state.strategy == "soonest-reset" {
 		if authDir, errAuthDir := util.ResolveAuthDir(cfg.AuthDir); errAuthDir == nil {
 			coreauth.SetSoonestResetStateDir(authDir)
 		}
