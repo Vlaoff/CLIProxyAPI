@@ -71,6 +71,7 @@ func shouldEnableExampleAPIKeySafeMode(cfg *config.Config, commandMode, tuiMode,
 // service based on the provided flags (login, codex-login, or server mode).
 func main() {
 	executor.ShortenCodexOverloadWaits = true
+	coreauth.PaceNewCodexConversations = true
 	os.Exit(run())
 }
 
