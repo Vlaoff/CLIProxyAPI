@@ -94,6 +94,12 @@ func (s *Server) setupRoutes() {
 		v1.POST("/responses", openaiResponsesHandlers.Responses)
 		v1.POST("/responses/compact", openaiResponsesHandlers.Compact)
 		v1.POST("/alpha/search", s.codexAlphaSearch)
+		// The other hubs ask here before they start a Codex conversation. No answer: the caller has left.
+		v1.POST("/codex-pace", func(c *gin.Context) {
+			if auth.WaitForCodexPace(c.Request.Context(), c.Query("job")) == nil {
+				c.Status(http.StatusNoContent)
+			}
+		})
 		v1.POST("/live", s.codexLiveHandler.Handle)
 		v1.GET("/live/:call_id", s.codexLiveHandler.HandleSideband)
 	}

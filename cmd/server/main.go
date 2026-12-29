@@ -72,6 +72,7 @@ func shouldEnableExampleAPIKeySafeMode(cfg *config.Config, commandMode, tuiMode,
 func main() {
 	executor.ShortenCodexOverloadWaits = true
 	coreauth.PaceNewCodexConversations = true
+	coreauth.CodexPaceKeeper = os.Getenv("CODEX_PACE_KEEPER")
 	os.Exit(run())
 }
 
